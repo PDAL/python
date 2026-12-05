@@ -150,7 +150,12 @@ void PythonPointTable::disable()
 
 void PythonPointTable::done()
 {
-    m_arrays.push(nullptr);
+    // Push under the lock, so that a consumer that has found the queue empty
+    // is already waiting when we notify it.
+    {
+        std::unique_lock<std::mutex> l(m_mutex);
+        m_arrays.push(nullptr);
+    }
     m_producedCv.notify_one();
 }
 
