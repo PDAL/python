@@ -345,6 +345,11 @@ PyArrayObject* viewToNumpyArray(PointViewPtr view)
     npy_intp size = view->size();
     PyArrayObject* array = (PyArrayObject *)PyArray_NewFromDescr(&PyArray_Type, dtype,
             1, &size, 0, nullptr, NPY_ARRAY_CARRAY, nullptr);
+    if (!array)
+    {
+        PyErr_Clear();
+        throw std::bad_alloc();  // Raised as MemoryError.
+    }
 
     // copy the data
     DimTypeList types = view->dimTypes();
@@ -388,6 +393,11 @@ PyArrayObject* meshToNumpyArray(const TriangularMesh* mesh)
     npy_intp size = mesh ? mesh->size() : 0;
     PyArrayObject* array = (PyArrayObject*)PyArray_NewFromDescr(&PyArray_Type, dtype,
             1, &size, 0, nullptr, NPY_ARRAY_CARRAY, nullptr);
+    if (!array)
+    {
+        PyErr_Clear();
+        throw std::bad_alloc();  // Raised as MemoryError.
+    }
     for (PointId idx = 0; idx < size; idx++)
     {
         char* p = (char *)PyArray_GETPTR1(array, idx);
