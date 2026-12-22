@@ -43,6 +43,41 @@ def test_dimensions():
     assert len(dims) > 0
 
 
+@pytest.mark.parametrize("name", ["log", "metadata"])
+def test_iterator_state_read_while_streaming(name):
+    """Does reading the iterator's state wait while its thread may change it"""
+    data = np.zeros(10, dtype=[("X", float), ("Y", float), ("Z", float)])
+    calls = []
+    entered = threading.Event()
+    proceed = threading.Event()
+
+    def handler():
+        # Called on the iterator's thread, in the middle of a chunk.
+        calls.append(None)
+        if len(calls) == 2:
+            entered.set()
+            assert proceed.wait(10)
+            getattr(it, name)  # Must not wait for itself.
+        return len(data) if len(calls) < 5 else 0
+
+    pipeline = pdal.Pipeline(
+        [pdal.Filter.stats()], arrays=[data], stream_handlers=[handler]
+    )
+    it = pipeline.iterator(chunk_size=len(data), prefetch=10)
+    with ThreadPoolExecutor() as pool:
+        try:
+            # The handler is first called when the iterator is created.
+            consumer = pool.submit(lambda: sum(len(array) for array in it))
+            assert entered.wait(10)
+            reader = pool.submit(getattr, it, name)
+            time.sleep(0.2)
+            assert not reader.done()
+        finally:
+            proceed.set()
+        reader.result(timeout=10)
+        assert consumer.result(timeout=10) == 4 * len(data)
+
+
 class TestPipeline:
     @pytest.mark.parametrize("filename", ["sort.json", "sort.py"])
     def test_construction(self, filename):

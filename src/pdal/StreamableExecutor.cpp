@@ -151,9 +151,45 @@ void PythonPointTable::reset()
             py_createArray();
             m_producedCv.notify_one();
         }
+        // The log and metadata don't change until we return, so let readers in.
+        m_running = false;
+        m_readCv.notify_all();
         while (m_arrays.size() > m_prefetch)
             m_consumedCv.wait(l);
+        while (m_waitingReaders)
+            m_readCv.wait(l);
+        m_running = true;
+        while (m_activeReaders)
+            m_readCv.wait(l);
     }
+}
+
+void PythonPointTable::start()
+{
+    std::unique_lock<std::mutex> l(m_mutex);
+    m_producer = std::this_thread::get_id();
+}
+
+void PythonPointTable::beginRead()
+{
+    std::unique_lock<std::mutex> l(m_mutex);
+    // A stream handler runs on the producer thread, so it can't wait for it.
+    if (m_running && m_producer != std::this_thread::get_id())
+    {
+        m_waitingReaders++;
+        while (m_running)
+            m_readCv.wait(l);
+        m_waitingReaders--;
+    }
+    m_activeReaders++;
+    m_readCv.notify_all();
+}
+
+void PythonPointTable::endRead()
+{
+    std::unique_lock<std::mutex> l(m_mutex);
+    m_activeReaders--;
+    m_readCv.notify_all();
 }
 
 void PythonPointTable::disable()
@@ -170,7 +206,9 @@ void PythonPointTable::done()
     {
         std::unique_lock<std::mutex> l(m_mutex);
         m_arrays.push(nullptr);
+        m_running = false;
     }
+    m_readCv.notify_all();
     m_producedCv.notify_one();
 }
 
@@ -221,6 +259,7 @@ StreamableExecutor::StreamableExecutor(std::string const& json,
     }
     m_thread.reset(new std::thread([this]()
     {
+        m_table.start();
         try {
             m_manager.executeStream(m_table);
         } catch (...) {
@@ -251,10 +290,13 @@ PyArrayObject *StreamableExecutor::executeNext()
     if (!m_executed)
     {
         arr = m_table.fetchArray();
+        // The producer thread may set m_exc until it has sent the nullptr.
         if (arr == nullptr)
+        {
             m_executed = true;
-        if (m_exc)
-            std::rethrow_exception(m_exc);
+            if (m_exc)
+                std::rethrow_exception(m_exc);
+        }
     }
     return arr;
 }
