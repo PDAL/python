@@ -133,7 +133,20 @@ namespace pdal {
         using StreamableExecutor::StreamableExecutor;
 
         py::object getSchema() {
-            return py::module_::import("json").attr("loads")(StreamableExecutor::getSchema());
+            return py::module_::import("json").attr("loads")(
+                readString([this]() { return StreamableExecutor::getSchema(); }));
+        }
+
+        std::string getLog() {
+            return readString([this]() { return StreamableExecutor::getLog(); });
+        }
+
+        std::string getSrsWKT2() {
+            return readString([this]() { return StreamableExecutor::getSrsWKT2(); });
+        }
+
+        std::string getPipeline() {
+            return readString([this]() { return StreamableExecutor::getPipeline(); });
         }
 
         py::array executeNext() {
@@ -147,12 +160,12 @@ namespace pdal {
         py::object getMetadata() {
             py::object json = py::module_::import("json");
 
-            std::stringstream strm;
-            MetadataNode root = (StreamableExecutor::getMetadata()).clone("metadata");
-            pdal::Utils::toJSON(root, strm);
-
-
-            py::bytes pybytes(strm.str());
+            py::bytes pybytes(readString([this]() {
+                std::stringstream strm;
+                MetadataNode root = (StreamableExecutor::getMetadata()).clone("metadata");
+                pdal::Utils::toJSON(root, strm);
+                return strm.str();
+            }));
             py::str pystring ( pybytes.attr("decode")("utf-8", "ignore"));
 
             py::object j;
@@ -160,6 +173,13 @@ namespace pdal {
 
             return j;
 
+        }
+
+    private:
+        template <typename F>
+        std::string readString(F f) {
+            py::gil_scoped_release release;
+            return readState(f);
         }
 
     };

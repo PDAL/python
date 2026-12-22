@@ -55,6 +55,13 @@ public:
     void done();
     PyArrayObject *fetchArray();
 
+    // The producer thread changes the pipeline's log and metadata as it runs.
+    // Other threads may only read them between beginRead() and endRead(), which
+    // hold the producer at the end of a chunk. Call without the GIL.
+    void start();
+    void beginRead();
+    void endRead();
+
 protected:
     virtual void reset();
     virtual char *getPoint(PointId idx);
@@ -72,6 +79,13 @@ private:
     std::condition_variable m_producedCv;
     std::condition_variable m_consumedCv;
     std::queue<PyArrayObject *> m_arrays;
+
+    // Protected by m_mutex.
+    std::condition_variable m_readCv;
+    std::thread::id m_producer;
+    bool m_running = true;
+    int m_waitingReaders = 0;
+    int m_activeReaders = 0;
 };
 
 class StreamableExecutor : public PipelineExecutor
@@ -88,6 +102,20 @@ public:
 
     MetadataNode getMetadata() { return m_table.metadata(); }
     PyArrayObject* executeNext();
+
+    // Call f, which reads the state of the pipeline, while the producer thread
+    // isn't changing it. Call without the GIL, which f must not need.
+    template <typename F>
+    auto readState(F f)
+    {
+        struct Reader
+        {
+            PythonPointTable& m_table;
+            Reader(PythonPointTable& table) : m_table(table) { m_table.beginRead(); }
+            ~Reader() { m_table.endRead(); }
+        } reader(m_table);
+        return f();
+    }
 
 private:
     ConstPointTableRef pointTable() const { return m_table; }
