@@ -28,6 +28,20 @@ def compare_structured_arrays(arr1, arr2):
             return False
     return True
 
+@pytest.mark.parametrize("structured", [True, False])
+def test_array_non_native_byte_order(structured):
+    """Is an array with swapped bytes rejected rather than misread"""
+    if structured:
+        data = np.ones(3, dtype=[("X", "f8"), ("Y", "f8"), ("Z", "f8")])
+    else:
+        data = np.ones((2, 3, 4), dtype="u2")
+    swapped = data.astype(data.dtype.newbyteorder("S"))
+    with pytest.raises(RuntimeError, match="native byte order"):
+        pdal.Filter.head().pipeline(swapped)
+    native = swapped.astype(swapped.dtype.newbyteorder("="))
+    assert pdal.Filter.head(count=100).pipeline(native).execute() == data.size
+
+
 def get_pipeline(filename):
     with open(os.path.join(DATADIRECTORY, filename), "r") as f:
         if filename.endswith(".json"):
