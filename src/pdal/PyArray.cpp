@@ -99,6 +99,19 @@ std::string pyObjectToString(PyObject *pname)
 } // unnamed namespace
 
 
+namespace
+{
+
+// PDAL reads fields in native byte order.
+void checkByteOrder(const PyArray_Descr *descr, const std::string& name)
+{
+    if (!PyArray_ISNBO(descr->byteorder))
+        throw pdal_error("Field '" + name + "' isn't in native byte order. "
+            "Convert the array with array.astype(array.dtype.newbyteorder('=')).");
+}
+
+} // unnamed namespace
+
 #if NPY_ABI_VERSION < 0x02000000
   #define PyDataType_FIELDS(descr) ((descr)->fields)
   #define PyDataType_NAMES(descr) ((descr)->names)
@@ -139,7 +152,7 @@ Array::Array(PyArrayObject* array, std::shared_ptr<ArrayStreamHandler> stream_ha
     npy_intp *shape = PyArray_SHAPE(m_array);
 
     PyObject* fields = PyDataType_FIELDS(dtype);
-    int numFields = (fields  == Py_None) ?
+    int numFields = (!fields || fields == Py_None) ?
         0 :
         static_cast<int>(PyDict_Size(fields));
 
@@ -148,6 +161,7 @@ Array::Array(PyArrayObject* array, std::shared_ptr<ArrayStreamHandler> stream_ha
     {
         if (ndims != 3)
             throw pdal_error("Array without fields must have 3 dimensions.");
+        checkByteOrder(dtype, "Intensity");
         m_fields.push_back({"Intensity", pdalType(dtype->type_num), 0});
     }
     else
@@ -180,6 +194,7 @@ Array::Array(PyArrayObject* array, std::shared_ptr<ArrayStreamHandler> stream_ha
             Dimension::Type type = pdalType(descriptor->type_num);
             if (type == Dimension::Type::None)
                 throw pdal_error("Incompatible type for field '" + name + "'.");
+            checkByteOrder(descriptor, name);
 
             m_fields.push_back({name, type, offset});
         }
