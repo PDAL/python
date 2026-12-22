@@ -5,11 +5,21 @@ on:
     branches:
     - '*'
   push:
+    # Only push builds for main; PR branches are built by the
+    # pull_request event, so same-repo PRs don't run twice.
     branches:
-    - '*'
+    - main
   release:
     types:
       - published
+
+concurrency:
+  # Each PR gets its own group (keyed by PR number so same-named branches
+  # from different forks don't collide), and a new push to a PR cancels
+  # its in-progress run. Pushes to main and releases are never cancelled
+  # while in progress.
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 defaults:
   run:
@@ -33,6 +43,14 @@ jobs:
             numpy-version: '2.5'
           - python-version: '3.10'
             numpy-version: '2.5'
+          # macOS runners are scarce, so only build the oldest and newest
+          # Python/NumPy combinations there.
+          - os: 'macos-latest'
+            python-version: '3.11'
+          - os: 'macos-latest'
+            python-version: '3.12'
+          - os: 'macos-latest'
+            python-version: '3.13'
 
     steps:
     - name: Check out python-pdal
