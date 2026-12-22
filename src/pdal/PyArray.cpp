@@ -83,7 +83,17 @@ std::string pyObjectToString(PyObject *pname)
     if (!r)
         throw pdal_error("couldn't make string representation value");
     Py_ssize_t size;
-    return std::string(PyUnicode_AsUTF8AndSize(r, &size));
+    const char *s = PyUnicode_AsUTF8AndSize(r, &size);
+    if (!s)
+    {
+        // For example, a lone surrogate can't be encoded.
+        PyErr_Clear();
+        Py_DECREF(r);
+        throw pdal_error("Field name can't be encoded as UTF-8.");
+    }
+    std::string out(s, size);
+    Py_DECREF(r);
+    return out;
 }
 
 } // unnamed namespace

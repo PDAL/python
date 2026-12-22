@@ -539,6 +539,13 @@ class TestArrayLoad:
 
 
 
+def test_array_field_name_not_encodable():
+    """Is a field name that isn't valid UTF-8 rejected rather than a crash"""
+    dtype = [("X", float), ("Y", float), ("Z", float), ("\ud800", float)]
+    with pytest.raises(RuntimeError, match="UTF-8"):
+        pdal.Filter.head().pipeline(np.zeros(3, dtype=dtype))
+
+
 class TestMesh:
     @pytest.mark.parametrize("filename", ["sort.json", "sort.py"])
     def test_no_execute(self, filename):
