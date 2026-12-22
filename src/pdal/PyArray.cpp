@@ -105,9 +105,17 @@ std::string pyObjectToString(PyObject *pname)
 #endif
 
 Array::Array(PyArrayObject* array, std::shared_ptr<ArrayStreamHandler> stream_handler)
-    : m_array(array), m_rowMajor(true), m_stream_handler(std::move(stream_handler))
+    : m_array(nullptr), m_rowMajor(true), m_stream_handler(std::move(stream_handler))
 {
-    Py_XINCREF(array);
+    // The array isn't read until the pipeline is executed. Keep a view of it, as
+    // the caller could change the dtype or shape of the array itself by then,
+    // and we'd read beyond its end. The view shares the array's data.
+    m_array = (PyArrayObject *)PyArray_View(array, nullptr, &PyArray_Type);
+    if (!m_array)
+    {
+        PyErr_Clear();
+        throw pdal_error("Unable to create a view of the numpy array.");
+    }
 
     PyArray_Descr *dtype = PyArray_DTYPE(m_array);
     npy_intp ndims = PyArray_NDIM(m_array);

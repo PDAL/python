@@ -645,6 +645,17 @@ class TestDataFrame:
             assert data["Intensity"].sum() == 57684
 
 
+@pytest.mark.filterwarnings("ignore::DeprecationWarning")
+def test_array_dtype_changed_before_execute():
+    """Is the input read as it was provided if its dtype is changed later"""
+    data = np.zeros(10, dtype=[("X", float), ("Y", float), ("Z", float)])
+    data["X"] = np.arange(10)
+    pipeline = pdal.Filter.head(count=1000).pipeline(data)
+    data.dtype = "u1"
+    assert pipeline.execute() == 10
+    np.testing.assert_array_equal(pipeline.arrays[0]["X"], np.arange(10))
+
+
 class TestGeoDataFrame:
 
     @pytest.mark.skipif(
