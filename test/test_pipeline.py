@@ -578,6 +578,21 @@ class TestMesh:
         pipeline.execute()
 
 
+@pytest.mark.parametrize("streaming", [False, True])
+def test_noncontiguous_array(streaming):
+    """Is a slice that numpy iterates in several inner loops read correctly"""
+    data = np.zeros((4, 6), dtype=[("X", float), ("Y", float), ("Z", float)])
+    data["X"] = np.arange(24).reshape(4, 6)
+    data = data[:, :3]
+    pipeline = pdal.Filter.head(count=1000).pipeline(data)
+    if streaming:
+        x = np.concatenate([a["X"] for a in pipeline.iterator(chunk_size=5)])
+    else:
+        assert pipeline.execute() == 12
+        x = pipeline.arrays[0]["X"]
+    np.testing.assert_array_equal(x, data["X"].ravel())
+
+
 class TestDataFrame:
 
     @pytest.mark.skipif(

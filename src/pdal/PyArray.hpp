@@ -107,7 +107,9 @@ private:
     NpyIter *m_iter = nullptr;
     NpyIter_IterNextFunc *m_iterNext;
     char **m_data;
-    npy_intp m_size;
+    npy_intp *m_innerSize;
+    npy_intp m_size;        // Points left in the current inner loop.
+    npy_intp m_remaining;   // Points left in the array or stream chunk.
     npy_intp m_stride;
     bool m_done;
 
