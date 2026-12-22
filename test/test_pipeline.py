@@ -873,6 +873,27 @@ class TestPipelineIterator:
         assert next(it2, None) is None
 
 
+def test_iterator_shared_between_threads():
+    """Do all threads that consume an iterator see the end of the stream"""
+    data = np.zeros(2000, dtype=[("X", float), ("Y", float), ("Z", float)])
+    for _ in range(20):
+        it = pdal.Filter.head(count=5000).pipeline(data).iterator(chunk_size=100)
+        counts = []
+        # Daemon threads, so that a hang fails the test rather than the run.
+        threads = [
+            threading.Thread(
+                target=lambda: counts.append(sum(len(a) for a in it)), daemon=True
+            )
+            for _ in range(4)
+        ]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(timeout=10)
+        assert not any(t.is_alive() for t in threads)
+        assert sum(counts) == len(data)
+
+
 def gen_chunk(count, random_seed = 12345):
     rng = np.random.RandomState(count*random_seed)
     # Generate dummy data
