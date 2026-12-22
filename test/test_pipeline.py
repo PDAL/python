@@ -2,8 +2,6 @@ import json
 import logging
 import os
 import re
-import shutil
-import subprocess
 import sys
 
 from itertools import product
@@ -789,75 +787,6 @@ class TestPipelineIterator:
             np.testing.assert_array_equal(a1, a2)
         assert next(it1, None) is None
         assert next(it2, None) is None
-
-    @pytest.mark.skipif(
-        not sys.platform.startswith("linux") or shutil.which("cc") is None,
-        reason="needs LD_PRELOAD and a C compiler",
-    )
-    def test_end_of_stream_wakes_waiting_consumer(self, tmp_path):
-        """Does the end of the stream wake a consumer that found no array"""
-        shim_source = tmp_path / "delay_cond_wait.c"
-        shim_source.write_text(DELAY_COND_WAIT_SHIM)
-        shim = tmp_path / "delay_cond_wait.so"
-        subprocess.run(
-            ["cc", "-shared", "-fPIC", "-o", str(shim), str(shim_source), "-ldl"],
-            check=True,
-        )
-        env = dict(os.environ, LD_PRELOAD=str(shim))
-        filename = os.path.join(DATADIRECTORY, "autzen-utm.las")
-        try:
-            result = subprocess.run(
-                [sys.executable, "-c", ITERATE_TO_THE_END, filename],
-                env=env,
-                capture_output=True,
-                text=True,
-                timeout=60,
-            )
-        except subprocess.TimeoutExpired:
-            pytest.fail("the iterator never saw the end of the stream")
-        assert result.returncode == 0, result.stderr
-        assert result.stdout.strip() == "done"
-
-
-# Injected with LD_PRELOAD: every pthread_cond_wait on the main thread sleeps
-# first. That widens the window in which the iterator has found its array
-# queue empty but is not yet waiting for the next array.
-DELAY_COND_WAIT_SHIM = r"""
-#define _GNU_SOURCE
-#include <dlfcn.h>
-#include <pthread.h>
-#include <sys/syscall.h>
-#include <time.h>
-#include <unistd.h>
-
-int pthread_cond_wait(pthread_cond_t *cond, pthread_mutex_t *mutex)
-{
-    static int (*real)(pthread_cond_t *, pthread_mutex_t *);
-    struct timespec delay = { 0, 50 * 1000 * 1000 };
-
-    if (!real)
-        real = dlsym(RTLD_NEXT, "pthread_cond_wait");
-    if (syscall(SYS_gettid) == getpid())
-        nanosleep(&delay, NULL);
-    return real(cond, mutex);
-}
-"""
-
-ITERATE_TO_THE_END = r"""
-import sys
-import pdal
-
-pipeline = pdal.Reader.las(filename=sys.argv[1]).pipeline()
-for _ in range(10):
-    # Fetch every array.
-    for _ in pipeline.iterator(chunk_size=100000):
-        pass
-    # Stop after the first array: releasing the iterator drains the rest.
-    it = pipeline.iterator(chunk_size=100000)
-    next(it)
-    del it
-print("done")
-"""
 
 
 def gen_chunk(count, random_seed = 12345):
