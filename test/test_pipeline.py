@@ -697,6 +697,19 @@ class TestGeoDataFrame:
             assert data["Intensity"].sum() == 57684
 
 
+def test_iterator_unwritten_dimension_is_zero():
+    """Is a dimension that no stage writes zeroed rather than stale memory"""
+    reader = pdal.Reader.las(os.path.join(DATADIRECTORY, "autzen-utm.las"))
+    for _ in range(30):
+        # Leave recognizable data in freed memory for the iterator to reuse.
+        stale = [np.full(n, 0xAB, dtype="u1") for n in (1000, 8000, 40000, 80000)]
+        stale += [bytearray(b"\xab" * 64000) for _ in range(40)]
+        del stale
+        pipeline = reader | pdal.Filter.ferry(dimensions="=>Unwritten")
+        for array in pipeline.iterator(chunk_size=500):
+            assert not array["Unwritten"].any()
+
+
 class TestPipelineIterator:
     @pytest.mark.parametrize("filename", ["sort.json", "sort.py"])
     def test_non_streamable(self, filename):

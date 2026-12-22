@@ -85,8 +85,9 @@ void PythonPointTable::py_createArray()
     auto gil = PyGILState_Ensure();
     npy_intp size = capacity();
     Py_INCREF(m_dtype);
-    m_curArray = (PyArrayObject *)PyArray_NewFromDescr(&PyArray_Type, m_dtype,
-        1, &size, 0, nullptr, NPY_ARRAY_CARRAY, nullptr);
+    // The array must be zeroed: a dimension that no stage writes would
+    // otherwise expose whatever was in this memory before.
+    m_curArray = (PyArrayObject *)PyArray_Zeros(1, &size, m_dtype, 0);
     PyGILState_Release(gil);
 }
 
