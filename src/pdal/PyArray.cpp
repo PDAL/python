@@ -117,6 +117,23 @@ Array::Array(PyArrayObject* array, std::shared_ptr<ArrayStreamHandler> stream_ha
         throw pdal_error("Unable to create a view of the numpy array.");
     }
 
+    // The destructor doesn't run if we throw, so release our references here.
+    struct References
+    {
+        PyArrayObject*& array;
+        PyObject *names = nullptr;
+        PyObject *values = nullptr;
+        bool valid = false;
+
+        ~References()
+        {
+            Py_XDECREF(names);
+            Py_XDECREF(values);
+            if (!valid)
+                Py_XDECREF(array);
+        }
+    } refs { m_array };
+
     PyArray_Descr *dtype = PyArray_DTYPE(m_array);
     npy_intp ndims = PyArray_NDIM(m_array);
     npy_intp *shape = PyArray_SHAPE(m_array);
@@ -138,6 +155,8 @@ Array::Array(PyArrayObject* array, std::shared_ptr<ArrayStreamHandler> stream_ha
         PyObject *names_dict = fields;
         PyObject *names = PyDict_Keys(names_dict);
         PyObject *values = PyDict_Values(names_dict);
+        refs.names = names;
+        refs.values = values;
         if (!names || !values)
             throw pdal_error("Bad field specification in numpy array.");
 
@@ -175,6 +194,7 @@ Array::Array(PyArrayObject* array, std::shared_ptr<ArrayStreamHandler> stream_ha
     if (xyz == 0)
         m_shape = { (size_t)shape[0], (size_t)shape[1], (size_t)shape[2] };
     m_rowMajor = !(PyArray_FLAGS(m_array) & NPY_ARRAY_F_CONTIGUOUS);
+    refs.valid = true;
 }
 
 Array::~Array()
