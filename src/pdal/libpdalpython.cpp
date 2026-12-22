@@ -165,23 +165,44 @@ namespace pdal {
     };
 
     class Pipeline {
-    public:
-        point_count_t execute(pdal::StringList allowedDims) {
-            point_count_t response(0);
+    private:
+        std::shared_ptr<PipelineExecutor> getExecutor() {
+            if (!_executor)
+                _executor = std::make_shared<PipelineExecutor>(getJson(), _inputs, _loglevel, _timing);
+            return _executor;
+        }
+
+        // Call f with the executor, creating it if necessary. The GIL must be
+        // held, and is held when f is called, but f may release it.
+        //
+        // Whenever the GIL is released another thread can replace the executor
+        // or try to use it too, so keep it alive and locked until f is done.
+        // Release the GIL while waiting for the lock, as whoever has the lock
+        // may need the GIL to finish.
+        template <typename F>
+        auto withExecutor(F f) {
+            std::shared_ptr<PipelineExecutor> executor = getExecutor();
+            std::unique_lock<std::recursive_mutex> lock(executor->mutex(), std::defer_lock);
             {
                 py::gil_scoped_release release;
-                response = getExecutor()->execute(allowedDims);
+                lock.lock();
             }
-            return response;
+            return f(*executor);
+        }
+
+    public:
+        point_count_t execute(pdal::StringList allowedDims) {
+            return withExecutor([&](PipelineExecutor& executor) {
+                py::gil_scoped_release release;
+                return executor.execute(allowedDims);
+            });
         }
 
         point_count_t executeStream(point_count_t streamLimit, pdal::StringList allowedDims) {
-            point_count_t response(0);
-            {
+            return withExecutor([&](PipelineExecutor& executor) {
                 py::gil_scoped_release release;
-                response = getExecutor()->executeStream(streamLimit, allowedDims);
-            }
-            return response;
+                return executor.executeStream(streamLimit, allowedDims);
+            });
         }
 
         std::unique_ptr<PipelineIterator> iterator(int chunk_size, int prefetch, pdal::StringList allowedDims) {
@@ -218,19 +239,18 @@ namespace pdal {
 
         void setTiming(bool timing) { _timing = timing; delExecutor(); }
 
-        std::string getLog() { return getExecutor()->getLog(); }
+        std::string getLog() { return withExecutor([](PipelineExecutor& e) { return e.getLog(); }); }
 
-        std::string getPipeline() { return getExecutor()->getPipeline(); }
-        std::string getSrsWKT2() { return getExecutor()->getSrsWKT2(); }
+        std::string getPipeline() { return withExecutor([](PipelineExecutor& e) { return e.getPipeline(); }); }
+        std::string getSrsWKT2() { return withExecutor([](PipelineExecutor& e) { return e.getSrsWKT2(); }); }
 
         py::object getQuickInfo() {
             py::object json = py::module_::import("json");
 
-            std::string response;
-            {
+            std::string response = withExecutor([](PipelineExecutor& executor) {
                 py::gil_scoped_release release;
-                response = getExecutor()->getQuickInfo();
-            }
+                return executor.getQuickInfo();
+            });
             py::bytes pybytes(response);
 
             py::str pystring ( pybytes.attr("decode")("utf-8", "ignore"));
@@ -246,7 +266,7 @@ namespace pdal {
         py::object getMetadata() {
             py::object json = py::module_::import("json");
 
-            py::bytes pybytes(getExecutor()->getMetadata());
+            py::bytes pybytes(withExecutor([](PipelineExecutor& e) { return e.getMetadata(); }));
             py::str pystring ( pybytes.attr("decode")("utf-8", "ignore"));
 
             py::object j;
@@ -257,25 +277,30 @@ namespace pdal {
         }
 
         py::object getSchema() {
-            return py::module_::import("json").attr("loads")(getExecutor()->getSchema());
+            return py::module_::import("json").attr("loads")(
+                withExecutor([](PipelineExecutor& e) { return e.getSchema(); }));
         }
 
         std::vector<py::array> getArrays() {
-            std::vector<py::array> output;
-            for (const auto &view: getExecutor()->views()) {
-                PyArrayObject* arr(pdal::python::viewToNumpyArray(view));
-                output.push_back(py::reinterpret_steal<py::array>((PyObject*)arr));
-            }
-            return output;
+            return withExecutor([](PipelineExecutor& executor) {
+                std::vector<py::array> output;
+                for (const auto &view: executor.views()) {
+                    PyArrayObject* arr(pdal::python::viewToNumpyArray(view));
+                    output.push_back(py::reinterpret_steal<py::array>((PyObject*)arr));
+                }
+                return output;
+            });
         }
 
         std::vector<py::array> getMeshes() {
-            std::vector<py::array> output;
-            for (const auto &view: getExecutor()->views()) {
-                PyArrayObject* arr(pdal::python::meshToNumpyArray(view->mesh()));
-                output.push_back(py::reinterpret_steal<py::array>((PyObject*)arr));
-            }
-            return output;
+            return withExecutor([](PipelineExecutor& executor) {
+                std::vector<py::array> output;
+                for (const auto &view: executor.views()) {
+                    PyArrayObject* arr(pdal::python::meshToNumpyArray(view->mesh()));
+                    output.push_back(py::reinterpret_steal<py::array>((PyObject*)arr));
+                }
+                return output;
+            });
         }
 
         std::string getJson() const {
@@ -288,19 +313,8 @@ namespace pdal {
 
         void delExecutor() { _executor.reset(); }
 
-        PipelineExecutor* getExecutor() {
-            // We need to acquire the GIL before we create the executor
-            // because this method does Python init stuff but pybind11 doesn't
-            // automatically encapsulate it with a gil_scoped_acquire like it
-            // does for all of the other methods it knows about
-            py::gil_scoped_acquire acquire;
-            if (!_executor)
-                _executor.reset(new PipelineExecutor(getJson(), _inputs, _loglevel, _timing));
-            return _executor.get();
-        }
-
     private:
-        std::unique_ptr<PipelineExecutor> _executor;
+        std::shared_ptr<PipelineExecutor> _executor;
         std::vector<std::shared_ptr<pdal::python::Array>> _inputs;
         int _loglevel = 0;
         bool _timing = false;

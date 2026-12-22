@@ -3,7 +3,10 @@ import logging
 import os
 import re
 import sys
+import threading
+import time
 
+from concurrent.futures import ThreadPoolExecutor
 from itertools import product
 import numpy as np
 import pytest
@@ -843,6 +846,30 @@ def gen_chunk(count, random_seed = 12345):
     result['Y'][:] = rng.uniform(1, 2, count)
     result['Z'][:] = rng.uniform(3, 4, count)
     return result
+
+
+def test_pipeline_shared_between_threads():
+    """Can a pipeline be used and changed while another thread executes it"""
+    data = np.zeros(200000, dtype=[("X", float), ("Y", float), ("Z", float)])
+    pipeline = pdal.Filter.stats().pipeline(data)
+    done = threading.Event()
+
+    def use():
+        while not done.is_set():
+            pipeline.loglevel = logging.ERROR
+            pipeline.log
+            time.sleep(0.001)
+
+    with ThreadPoolExecutor() as pool:
+        user = pool.submit(use)
+        try:
+            counts = list(pool.map(lambda _: pipeline.execute(), range(10)))
+        finally:
+            done.set()
+        user.result()
+    # An executor that's executed again has already consumed its input.
+    assert set(counts) <= {0, len(data)}
+    assert len(data) in counts
 
 
 class TestPipelineInputStreams():
