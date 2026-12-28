@@ -205,11 +205,13 @@ void ArrayIter::initIterator()
     }
     m_data = NpyIter_GetDataPtrArray(m_iter);
     m_stride = *NpyIter_GetInnerStrideArray(m_iter);
-    m_size = *NpyIter_GetInnerLoopSizePtr(m_iter);
+    m_innerSize = NpyIter_GetInnerLoopSizePtr(m_iter);
+    m_size = *m_innerSize;
+    m_remaining = NpyIter_GetIterSize(m_iter);
     if (stream_chunk_size) {
         // Ensure chunk size is valid and then limit iteration accordingly
-        if (0 < stream_chunk_size && stream_chunk_size <= m_size) {
-            m_size = stream_chunk_size;
+        if (0 < stream_chunk_size && stream_chunk_size <= m_remaining) {
+            m_remaining = stream_chunk_size;
         } else {
             throw pdal_error(std::string("Stream chunk size not in the range of array length: ") +
                              std::to_string(stream_chunk_size));
@@ -242,14 +244,19 @@ ArrayIter& ArrayIter::operator++()
     if (m_done)
         return *this;
 
-    if (--m_size) {
-        *m_data += m_stride;
-    } else if (!m_iterNext(m_iter)) {
+    if (--m_remaining == 0) {
         if (m_stream_handler) {
             resetIterator();
         } else {
             m_done = true;
         }
+    } else if (--m_size) {
+        *m_data += m_stride;
+    } else {
+        // An array that isn't contiguous is iterated as several inner loops,
+        // each of which has its own size.
+        m_iterNext(m_iter);
+        m_size = *m_innerSize;
     }
     return *this;
 }
