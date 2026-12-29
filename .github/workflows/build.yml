@@ -21,6 +21,10 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+env:
+  # The pdal-plugins release on PyPI to test against.
+  PDAL_PLUGINS_VERSION: '1.6.8'
+
 defaults:
   run:
     shell: bash -l -eo pipefail {0}
@@ -73,7 +77,7 @@ jobs:
 
     - name: Install python-pdal-plugins
       run: |
-        uv pip install -vv "pdal-plugins==1.6.8" --no-deps --no-build-isolation
+        uv pip install -vv "pdal-plugins==${PDAL_PLUGINS_VERSION}" --no-deps --no-build-isolation
 
     - name: Test
       run: |
