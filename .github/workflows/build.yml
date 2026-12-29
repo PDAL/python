@@ -21,6 +21,10 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+env:
+  # The pdal-plugins release on PyPI to test against.
+  PDAL_PLUGINS_VERSION: '1.6.8'
+
 defaults:
   run:
     shell: bash -l -eo pipefail {0}
@@ -34,19 +38,16 @@ jobs:
       fail-fast: true
       matrix:
         os: ['ubuntu-latest', 'macos-latest', 'windows-latest']
-        python-version: ['3.10', '3.11', '3.12', '3.13', '3.14']
+        # pdal-plugins requires Python 3.11 or later.
+        python-version: ['3.11', '3.12', '3.13', '3.14']
         numpy-version: ['2.2', '2.5']
         exclude:
           - python-version: '3.14'
             numpy-version: '2.2'
           - python-version: '3.11'
             numpy-version: '2.5'
-          - python-version: '3.10'
-            numpy-version: '2.5'
           # macOS runners are scarce, so only build the oldest and newest
           # Python/NumPy combinations there.
-          - os: 'macos-latest'
-            python-version: '3.11'
           - os: 'macos-latest'
             python-version: '3.12'
           - os: 'macos-latest'
@@ -55,13 +56,6 @@ jobs:
     steps:
     - name: Check out python-pdal
       uses: actions/checkout@v4
-
-    - name: Check out python-pdal-plugins
-      uses: actions/checkout@v4
-      with:
-        repository: PDAL/python-plugins
-        path: ./plugins
-        ref: main
 
     - name: Setup micromamba
       uses: conda-incubator/setup-miniconda@v3
@@ -82,9 +76,8 @@ jobs:
         uv pip install -vv . --no-deps
 
     - name: Install python-pdal-plugins
-      working-directory: ./plugins
       run: |
-        uv pip install -vv . --no-deps --no-build-isolation
+        uv pip install -vv "pdal-plugins==${PDAL_PLUGINS_VERSION}" --no-deps --no-build-isolation
 
     - name: Test
       run: |
