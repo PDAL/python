@@ -224,8 +224,13 @@ PyArrayObject *PythonPointTable::fetchArray()
             m_producedCv.wait(l);
 
         // Grab the array from the front of the list and notify that we did so.
+        // Leave the nullptr that marks the end, as other threads may be waiting
+        // for an array too, and nothing else will be produced to wake them.
         arr = m_arrays.front();
-        m_arrays.pop();
+        if (arr)
+            m_arrays.pop();
+        else
+            m_producedCv.notify_all();
     }
     Py_END_ALLOW_THREADS
     // Notify that we consumed an array.
