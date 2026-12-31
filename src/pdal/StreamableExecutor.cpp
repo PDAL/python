@@ -72,10 +72,13 @@ void PythonPointTable::finalize()
     auto gil = PyGILState_Ensure();
 
     PyObject *dtype_dict = buildNumpyDescriptor(&m_layout);
-    if (PyArray_DescrConverter(dtype_dict, &m_dtype) == NPY_FAIL)
-        throw pdal_error("Unable to create numpy dtype");
+    bool ok = (PyArray_DescrConverter(dtype_dict, &m_dtype) != NPY_FAIL);
+    if (!ok)
+        PyErr_Clear();
     Py_XDECREF(dtype_dict);
     PyGILState_Release(gil);
+    if (!ok)
+        throw pdal_error("Unable to create numpy dtype");
 
     py_createArray();
 }
@@ -88,7 +91,11 @@ void PythonPointTable::py_createArray()
     // The array must be zeroed: a dimension that no stage writes would
     // otherwise expose whatever was in this memory before.
     m_curArray = (PyArrayObject *)PyArray_Zeros(1, &size, m_dtype, 0);
+    if (!m_curArray)
+        PyErr_Clear();
     PyGILState_Release(gil);
+    if (!m_curArray)
+        throw std::bad_alloc();  // Raised as MemoryError.
 }
 
 void PythonPointTable::py_resizeArray(point_count_t np)
@@ -111,8 +118,13 @@ void PythonPointTable::py_resizeArray(point_count_t np)
             }
             dest_idx++;
         }
-    PyArray_Resize(m_curArray, &dims, true, NPY_CORDER);
+    PyObject *resized = PyArray_Resize(m_curArray, &dims, true, NPY_CORDER);
+    if (!resized)
+        PyErr_Clear();
+    Py_XDECREF(resized);
     PyGILState_Release(gil);
+    if (!resized)
+        throw std::bad_alloc();
 }
 
 void PythonPointTable::reset()
@@ -133,7 +145,9 @@ void PythonPointTable::reset()
         // we don't push the current array.
         if (np)
         {
+            // The queue owns the array now, even if we can't create another.
             m_arrays.push(m_curArray);
+            m_curArray = nullptr;
             py_createArray();
             m_producedCv.notify_one();
         }
