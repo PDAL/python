@@ -328,6 +328,9 @@ PyObject* buildNumpyDescriptor(PointLayoutPtr layout)
     PyObject* dtype_dict = PyDict_New();
     PyDict_SetItemString(dtype_dict, "names", names);
     PyDict_SetItemString(dtype_dict, "formats", formats);
+    // The dictionary has its own references.
+    Py_XDECREF(names);
+    Py_XDECREF(formats);
     return dtype_dict;
 }
 
@@ -383,6 +386,9 @@ PyArrayObject* meshToNumpyArray(const TriangularMesh* mesh)
     PyObject* dtype_dict = PyDict_New();
     PyDict_SetItemString(dtype_dict, "names", names);
     PyDict_SetItemString(dtype_dict, "formats", formats);
+    // The dictionary has its own references.
+    Py_XDECREF(names);
+    Py_XDECREF(formats);
 
     PyArray_Descr *dtype = nullptr;
     if (PyArray_DescrConverter(dtype_dict, &dtype) == NPY_FAIL)

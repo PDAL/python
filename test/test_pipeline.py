@@ -37,6 +37,29 @@ def get_pipeline(filename):
     return pipeline
 
 
+def test_rejected_array_is_released():
+    """Is the reference to an input array released if the array is rejected"""
+    dtype = [("X", float), ("Y", float), ("Z", float), ("S", "S4")]
+    data = np.zeros(3, dtype=dtype)
+    before = sys.getrefcount(data)
+    for _ in range(10):
+        with pytest.raises(RuntimeError, match="Incompatible type"):
+            pdal.Filter.head().pipeline(data)
+    assert sys.getrefcount(data) == before
+
+
+def test_arrays_does_not_leak():
+    """Are the objects used to describe the output arrays released"""
+    data = np.zeros(3, dtype=[("X", float), ("Y", float), ("Z", float)])
+    pipeline = pdal.Filter.head().pipeline(data)
+    pipeline.execute()
+    pipeline.arrays, pipeline.meshes
+    before = sys.getallocatedblocks()
+    for _ in range(1000):
+        pipeline.arrays, pipeline.meshes
+    assert sys.getallocatedblocks() - before < 500
+
+
 def test_dimensions():
     """Ask PDAL for its valid dimensions list"""
     dims = pdal.dimensions
