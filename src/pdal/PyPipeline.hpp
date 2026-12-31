@@ -37,6 +37,8 @@
 #include "export.hpp"
 #include <pdal/PipelineManager.hpp>
 
+#include <mutex>
+
 #define NPY_TARGET_VERSION NPY_1_22_API_VERSION
 #define NPY_NO_DEPRECATED_API NPY_1_22_API_VERSION
 
@@ -73,6 +75,10 @@ public:
     PipelineManager const& getManager() const { return m_manager; }
     std::string getLog() const { return m_logStream.str(); }
 
+    // Must be held to use the executor when it can be shared between threads.
+    // It's recursive as a stream handler may use the pipeline that calls it.
+    std::recursive_mutex& mutex() { return m_mutex; }
+
 protected:
     virtual ConstPointTableRef pointTable() const { return m_manager.pointTable(); }
 
@@ -83,6 +89,7 @@ private:
     void addArrayReaders(std::vector<std::shared_ptr<Array>> arrays);
 
     std::stringstream m_logStream;
+    std::recursive_mutex m_mutex;
 };
 
 class CountPointTable : public FixedPointTable
